@@ -31,4 +31,13 @@ input:focus-visible {
 #root {
   min-height: 100vh;
 }
+html,
+body,
+#root {
+  min-height: 100%;
+  background: #0c0d0f;
+}
 
+body {
+  margin: 0;
+}
