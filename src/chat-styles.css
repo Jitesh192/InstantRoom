@@ -494,3 +494,119 @@
   from { opacity: 0.55; }
   to { opacity: 1; }
 }
+
+/* ================================
+   INSTANTROOM LIGHT MODE FIX
+================================ */
+
+.app.light .instant-chat-page {
+  color: #202124;
+}
+
+.app.light .instant-chat-heading h1 {
+  color: #202124;
+}
+
+.app.light .instant-chat-heading p {
+  color: #737373;
+}
+
+.app.light .instant-chat-panel,
+.app.light .instant-sidebar-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  color: #202124;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+}
+
+.app.light .instant-chat-panel-header {
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.app.light .instant-chat-panel-title strong {
+  color: #202124;
+}
+
+.app.light .instant-chat-panel-title small {
+  color: #777777;
+}
+
+.app.light .instant-message-list {
+  background: #ffffff;
+}
+
+.app.light .instant-message-bubble {
+  background: #f1f3f5;
+  color: #202124;
+}
+
+.app.light .instant-message.own .instant-message-bubble {
+  background: #d9f99d;
+  color: #202124;
+}
+
+.app.light .instant-chat-composer {
+  background: #ffffff;
+  border-color: #d1d5db;
+}
+
+.app.light .instant-chat-composer input {
+  background: transparent;
+  color: #202124;
+}
+
+.app.light .instant-chat-composer input::placeholder {
+  color: #999999;
+}
+
+.app.light .instant-chat-panel button,
+.app.light .instant-chat-sidebar button {
+  color: #202124;
+}
+
+.app.light .instant-sidebar-card p,
+.app.light .instant-chat-footnote {
+  color: #737373;
+}
+
+.app.light .instant-chat-panel-header,
+.app.light .instant-participant-list {
+  color: #202124;
+}
+
+.app.light .typing-indicator {
+  color: #737373;
+}
+
+.app.light .online-status {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+/* Light mode: empty chat state */
+.app.light .chat-empty-state strong {
+  color: #202124 !important;
+}
+
+.app.light .chat-empty-state p {
+  color: #6b7280 !important;
+}
+
+.app.light .chat-empty-icon {
+  color: #65a30d;
+  background: #f0fce3;
+}
+
+/* Light mode chat action buttons */
+.app.light .chat-leave-button,
+.app.light .chat-copy-code {
+  background: #ffffff;
+  color: #202124 !important;
+  border: 1px solid #dfe3dc;
+}
+
+.app.light .chat-leave-button:hover,
+.app.light .chat-copy-code:hover {
+  background: #f1f5ed;
+  color: #202124 !important;
+}

@@ -62,7 +62,15 @@ function App() {
   const [sending, setSending] = useState(false);
   const [chatNotice, setChatNotice] = useState("");
   const messageListRef = useRef<HTMLDivElement | null>(null);
-  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  
+const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+const localTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+const remoteTypingTimeoutsRef = useRef(
+  new Map<string, ReturnType<typeof setTimeout>>()
+);
+
 
   async function ensureAnonymousSession(): Promise<string> {
     const { data: sessionData, error: sessionError } =
@@ -236,7 +244,8 @@ function App() {
 
         setOnlineUsers([...new Set(onlineIds)]);
       })
-      .on("broadcast", { event: "typing" }, ({ payload }) => {
+      
+.on("broadcast", { event: "typing" }, ({ payload }) => {
   const { user_id, isTyping } = payload as {
     user_id: string;
     isTyping: boolean;
@@ -244,14 +253,35 @@ function App() {
 
   if (user_id === currentUserId) return;
 
-  setTypingUsers((current) => {
-    if (isTyping) {
-      return current.includes(user_id) ? current : [...current, user_id];
-    }
+  const existingTimer = remoteTypingTimeoutsRef.current.get(user_id);
 
-    return current.filter((id) => id !== user_id);
-  });
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+  }
+
+  if (isTyping) {
+    setTypingUsers((current) =>
+      current.includes(user_id) ? current : [...current, user_id]
+    );
+
+    const timer = setTimeout(() => {
+      setTypingUsers((current) =>
+        current.filter((id) => id !== user_id)
+      );
+      remoteTypingTimeoutsRef.current.delete(user_id);
+    }, 2500);
+
+    remoteTypingTimeoutsRef.current.set(user_id, timer);
+  } else {
+    setTypingUsers((current) =>
+      current.filter((id) => id !== user_id)
+    );
+
+    remoteTypingTimeoutsRef.current.delete(user_id);
+  }
 })
+
+  
       .subscribe(async (status) => {
   if (status === "SUBSCRIBED") {
     const result = await channel.track({
@@ -443,17 +473,50 @@ channelRef.current = channel;
   const value = event.target.value;
   setMessageDraft(value);
 
-  if (channelRef.current && currentUserId) {
-    void channelRef.current.send({
+  if (localTypingTimeoutRef.current) {
+    clearTimeout(localTypingTimeoutRef.current);
+  }
+
+  if (!channelRef.current || !currentUserId) return;
+
+  const broadcastTyping = (isTyping: boolean) => {
+    void channelRef.current?.send({
       type: "broadcast",
       event: "typing",
       payload: {
         user_id: currentUserId,
-        isTyping: value.trim().length > 0,
+        isTyping,
       },
     });
+  };
+
+  if (value.trim().length > 0) {
+    broadcastTyping(true);
+
+    localTypingTimeoutRef.current = setTimeout(() => {
+      broadcastTyping(false);
+      localTypingTimeoutRef.current = null;
+    }, 1500);
+  } else {
+    broadcastTyping(false);
   }
 }}
+onBlur={() => {
+  if (localTypingTimeoutRef.current) {
+    clearTimeout(localTypingTimeoutRef.current);
+    localTypingTimeoutRef.current = null;
+  }
+
+  void channelRef.current?.send({
+    type: "broadcast",
+    event: "typing",
+    payload: {
+      user_id: currentUserId,
+      isTyping: false,
+    },
+  });
+}}
+
                   placeholder="Write a message..."
                   maxLength={4000}
                   aria-label="Write a message"
