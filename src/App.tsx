@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Plus,
   Sun,
@@ -356,8 +356,20 @@ channelRef.current = channel;
     participants.map((participant) => [participant.user_id, participant.display_name])
   );
 
+  function updatePointerGlow(event: ReactPointerEvent<HTMLElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.style.setProperty("--pointer-x", `${event.clientX - bounds.left}px`);
+    event.currentTarget.style.setProperty("--pointer-y", `${event.clientY - bounds.top}px`);
+  }
+
   return (
-    <main className={dark ? "app dark" : "app light"}>
+    <main
+      className={dark ? "app dark" : "app light"}
+      onPointerMove={(event) => {
+        if (event.pointerType !== "touch") updatePointerGlow(event);
+      }}
+      onPointerDown={updatePointerGlow}
+    >
       <nav className="navbar">
         <a
           href="#"
@@ -711,15 +723,36 @@ onBlur={() => {
           <section className="features">
             <div className="feature">
               <span className="feature-icon">↗</span>
-              <div><h3>Instant rooms</h3><p>One click. You're in.</p></div>
+              <div><h3>Anonymous by default</h3><p>No account, signup or email verification.</p></div>
             </div>
             <div className="feature">
               <span className="feature-icon">⌁</span>
-              <div><h3>Private spaces</h3><p>Share only with your people.</p></div>
+              <div><h3>Room-based conversations</h3><p>Share a code and talk with your people.</p></div>
             </div>
             <div className="feature">
               <span className="feature-icon">◉</span>
-              <div><h3>Works everywhere</h3><p>Phone, tablet or desktop.</p></div>
+              <div><h3>Works across devices</h3><p>Comfortable on phones, tablets and PCs.</p></div>
+            </div>
+          </section>
+
+          <section className="community-feedback" aria-labelledby="community-feedback-title">
+            <div className="community-feedback-copy">
+              <span className="section-eyebrow">COMMUNITY INPUT</span>
+              <h2 id="community-feedback-title">Good conversations start with good feedback.</h2>
+              <p>
+                We want to keep improving InstantRoom with perspectives from
+                software engineers, legal professionals, students and everyday
+                users. Different experiences help us make the product clearer,
+                more useful and easier to use.
+              </p>
+            </div>
+            <div className="feedback-audiences" aria-label="Perspectives we welcome">
+              <span>Software engineers</span>
+              <span>Legal professionals</span>
+              <span>Students</span>
+              <span>Creators</span>
+              <span>Teams and communities</span>
+              <span>Everyday users</span>
             </div>
           </section>
 
