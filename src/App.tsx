@@ -42,6 +42,24 @@ type Participant = {
   joined_at: string;
 };
 
+const MESSAGE_PAGE_SIZE = 50;
+
+function mergeMessagesChronologically(...groups: ChatMessage[][]): ChatMessage[] {
+  const messagesById = new Map<string, ChatMessage>();
+
+  for (const group of groups) {
+    for (const message of group) {
+      messagesById.set(message.id, message);
+    }
+  }
+
+  return Array.from(messagesById.values()).sort((a, b) => {
+    const timeDifference =
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+    return timeDifference || a.id.localeCompare(b.id);
+  });
+}
+
 function App() {
   const [dark, setDark] = useState(true);
   const [roomCode, setRoomCode] = useState("");
@@ -55,6 +73,8 @@ function App() {
   const [copied, setCopied] = useState(false);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<string[]>([]);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
@@ -62,6 +82,10 @@ function App() {
   const [sending, setSending] = useState(false);
   const [chatNotice, setChatNotice] = useState("");
   const messageListRef = useRef<HTMLDivElement | null>(null);
+  const oldestMessageRef = useRef<ChatMessage | null>(null);
+  const loadingOlderMessagesRef = useRef(false);
+  const scrollBeforePrependRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null);
+  const shouldAutoScrollRef = useRef(true);
   
 const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
@@ -163,13 +187,23 @@ const remoteTypingTimeoutsRef = useRef(
 
     async function loadRoomData() {
       setChatNotice("");
+      setMessages([]);
+      setHasMoreMessages(false);
+      setLoadingOlderMessages(false);
+      oldestMessageRef.current = null;
+      loadingOlderMessagesRef.current = false;
+      scrollBeforePrependRef.current = null;
+      shouldAutoScrollRef.current = true;
+
       const [messageResult, participantResult] = await Promise.all([
         supabase
           .from("messages")
           .select("id, room_id, user_id, content, message_type, created_at")
           .eq("room_id", activeRoom!.room_id)
-          .order("created_at", { ascending: true })
-          .limit(200),
+          // Fetch the newest page first. Reverse it for chronological display.
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(MESSAGE_PAGE_SIZE),
         supabase
           .from("participants")
           .select("id, room_id, user_id, display_name, joined_at")
@@ -183,7 +217,20 @@ const remoteTypingTimeoutsRef = useRef(
         console.error("Could not load messages:", messageResult.error);
         setChatNotice(`Messages could not be loaded: ${messageResult.error.message}`);
       } else {
-        setMessages((messageResult.data ?? []) as ChatMessage[]);
+        const newestFirst = (messageResult.data ?? []) as ChatMessage[];
+        const newestPage = [...newestFirst].reverse();
+
+        oldestMessageRef.current = newestPage[0] ?? null;
+        setHasMoreMessages(newestFirst.length === MESSAGE_PAGE_SIZE);
+
+        // Merge rather than replace so a real-time message received during the
+        // initial fetch is not accidentally discarded.
+        setMessages((current) =>
+          mergeMessagesChronologically(
+            newestPage,
+            current.filter((message) => message.room_id === activeRoom!.room_id)
+          )
+        );
       }
 
       if (participantResult.error) {
@@ -211,9 +258,7 @@ const remoteTypingTimeoutsRef = useRef(
         (payload) => {
           const incoming = payload.new as ChatMessage;
           setMessages((current) =>
-            current.some((message) => message.id === incoming.id)
-              ? current
-              : [...current, incoming]
+            mergeMessagesChronologically(current, [incoming])
           );
         }
       )
@@ -306,8 +351,99 @@ channelRef.current = channel;
 
   useEffect(() => {
     const element = messageListRef.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+
+    const previousPosition = scrollBeforePrependRef.current;
+    if (previousPosition) {
+      // Keep the same message under the user's eyes after older rows are prepended.
+      element.scrollTop =
+        previousPosition.scrollTop + (element.scrollHeight - previousPosition.scrollHeight);
+      scrollBeforePrependRef.current = null;
+      return;
+    }
+
+    // Follow new messages only when the reader was already near the bottom.
+    if (shouldAutoScrollRef.current) {
+      element.scrollTop = element.scrollHeight;
+    }
   }, [messages]);
+
+  async function loadOlderMessages() {
+    const roomId = activeRoom?.room_id;
+    const oldestMessage = oldestMessageRef.current;
+    const element = messageListRef.current;
+
+    if (
+      !roomId ||
+      !oldestMessage ||
+      !element ||
+      !hasMoreMessages ||
+      loadingOlderMessagesRef.current
+    ) {
+      return;
+    }
+
+    loadingOlderMessagesRef.current = true;
+    setLoadingOlderMessages(true);
+
+    try {
+      const { data, error } = await supabase
+        .from("messages")
+        .select("id, room_id, user_id, content, message_type, created_at")
+        .eq("room_id", roomId)
+        // Stable cursor handles messages that share the same created_at timestamp.
+        .or(
+          `created_at.lt.${oldestMessage.created_at},and(created_at.eq.${oldestMessage.created_at},id.lt.${oldestMessage.id})`
+        )
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(MESSAGE_PAGE_SIZE);
+
+      if (error) throw error;
+      if (activeRoom?.room_id !== roomId) return;
+
+      const olderNewestFirst = (data ?? []) as ChatMessage[];
+      const olderPage = [...olderNewestFirst].reverse();
+      setHasMoreMessages(olderNewestFirst.length === MESSAGE_PAGE_SIZE);
+
+      if (olderPage.length > 0) {
+        scrollBeforePrependRef.current = {
+          scrollHeight: element.scrollHeight,
+          scrollTop: element.scrollTop,
+        };
+        oldestMessageRef.current = olderPage[0];
+        setMessages((current) =>
+          mergeMessagesChronologically(
+            olderPage,
+            current.filter((message) => message.room_id === roomId)
+          )
+        );
+      }
+    } catch (error) {
+      console.error("Could not load older messages:", error);
+      setChatNotice(
+        error instanceof Error
+          ? `Older messages could not be loaded: ${error.message}`
+          : "Older messages could not be loaded. Please try again."
+      );
+    } finally {
+      loadingOlderMessagesRef.current = false;
+      setLoadingOlderMessages(false);
+    }
+  }
+
+  function handleMessageListScroll() {
+    const element = messageListRef.current;
+    if (!element) return;
+
+    const distanceFromBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight;
+    shouldAutoScrollRef.current = distanceFromBottom < 120;
+
+    if (element.scrollTop <= 48) {
+      void loadOlderMessages();
+    }
+  }
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -337,6 +473,12 @@ channelRef.current = channel;
   function leaveRoom() {
     setActiveRoom(null);
     setMessages([]);
+    setHasMoreMessages(false);
+    setLoadingOlderMessages(false);
+    oldestMessageRef.current = null;
+    loadingOlderMessagesRef.current = false;
+    scrollBeforePrependRef.current = null;
+    shouldAutoScrollRef.current = true;
     setParticipants([]);
     setMessageDraft("");
     setChatNotice("");
@@ -432,7 +574,28 @@ channelRef.current = channel;
                 </button>
               </header>
 
-              <div className="instant-message-list" ref={messageListRef}>
+              <div
+                className="instant-message-list"
+                ref={messageListRef}
+                onScroll={handleMessageListScroll}
+              >
+                {loadingOlderMessages ? (
+                  <div
+                    className="instant-chat-footnote"
+                    role="status"
+                    style={{ margin: "0 0 12px", padding: 0 }}
+                  >
+                    Loading older messages...
+                  </div>
+                ) : hasMoreMessages && messages.length > 0 ? (
+                  <div
+                    className="instant-chat-footnote"
+                    style={{ margin: "0 0 12px", padding: 0 }}
+                  >
+                    Scroll to the top to load earlier messages
+                  </div>
+                ) : null}
+
                 {messages.length === 0 ? (
                   <div className="chat-empty-state">
                     <span className="chat-empty-icon">
