@@ -450,21 +450,41 @@ channelRef.current = channel;
     const content = messageDraft.trim();
     if (!content || !activeRoom || !currentUserId || sending) return;
 
+    // Clear the sent draft immediately while keeping the input enabled and focused.
+    // This also allows the user to compose the next message while this one is sending.
+    setMessageDraft("");
+    setChatNotice("");
+
+    if (localTypingTimeoutRef.current) {
+      clearTimeout(localTypingTimeoutRef.current);
+      localTypingTimeoutRef.current = null;
+    }
+
+    // Tell other room members that this user has stopped typing this message.
+    void channelRef.current?.send({
+      type: "broadcast",
+      event: "typing",
+      payload: {
+        user_id: currentUserId,
+        isTyping: false,
+      },
+    });
+
     try {
       setSending(true);
-      setChatNotice("");
       const { error } = await supabase.from("messages").insert({
         room_id: activeRoom.room_id,
         user_id: currentUserId,
         content,
       });
       if (error) throw error;
-      setMessageDraft("");
     } catch (err) {
       console.error("Message send failed:", err);
       setChatNotice(
         err instanceof Error ? err.message : "Your message could not be sent."
       );
+      // Restore the failed message only if the user has not started another draft.
+      setMessageDraft((currentDraft) => currentDraft.trim() ? currentDraft : content);
     } finally {
       setSending(false);
     }
@@ -695,12 +715,13 @@ onBlur={() => {
                   placeholder="Write a message..."
                   maxLength={4000}
                   aria-label="Write a message"
-                  disabled={sending}
                 />
                 <button
                   type="submit"
                   disabled={!messageDraft.trim() || sending}
                   aria-label="Send message"
+                  title="Send message"
+                  onPointerDown={(event) => event.preventDefault()}
                 >
                   {sending ? <Loader2 size={18} className="spin" /> : <Send size={18} />}
                 </button>
